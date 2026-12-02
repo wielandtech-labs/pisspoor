@@ -4,12 +4,12 @@ from urllib.parse import urlsplit
 
 from django import forms
 from django.conf import settings
-from django.db import connection, transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
+from core.locks import serialised
 from scans.visitors import client_ip_hash
 
 from .models import Lead
@@ -46,16 +46,11 @@ def too_many_leads(client_hash: str) -> bool:
 def save_lead_unless_limited(form: LeadForm, client_hash: str) -> bool:
     """Save the lead unless its sender is over the limit; False if rejected.
 
-    The count and the insert share one transaction holding a Postgres advisory
-    lock on the client hash, so parallel POSTs from one sender queue up instead
-    of all passing the count. The lock is released at commit.
+    The count and the insert share one transaction holding an advisory lock
+    on the client hash, so parallel POSTs from one sender queue up instead of
+    all passing the count.
     """
-    with transaction.atomic():
-        if connection.vendor == "postgresql":  # SQLite (local dev, tests) has no such lock
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT pg_advisory_xact_lock(hashtext(%s))", [f"marketing.lead:{client_hash}"]
-                )
+    with serialised(f"marketing.lead:{client_hash}"):
         if too_many_leads(client_hash):
             return False
         form.instance.client_hash = client_hash
