@@ -127,6 +127,10 @@ Back office is Django admin.
   list for implausible spikes before paying out.
   The homepage lead form allows `LEADS_PER_IP_PER_HOUR` per client IP
   (`client_ip_hash`, no cookie term): a site-wide cap until real IPs arrive.
+- **A limit is a check and an insert under one lock.** Any "count, then
+  create" rule (leads per IP, reports per hour, one rating a day) goes inside
+  `core.locks.serialised(key)`, or parallel POSTs all pass the count. The
+  suite runs on SQLite and cannot see this race; the `-m postgres` tests can.
 - **Payouts reconcile exactly.** `scans.payouts.split_revenue` rounds venue
   shares down and gives the remainder to the house; it is pure and
   table-tested. A unique scan is a distinct (placement, visitor, day), bots

@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from ads.models import AdClick, Campaign, pick_campaign
+from core.locks import serialised
 from feedback.alerts import alert_venue
 from feedback.models import (
     MaintenanceRequest,
@@ -87,14 +88,16 @@ def rate(request: HttpRequest, code: str) -> HttpResponse:
         stars = 0
     if not 1 <= stars <= 5:
         return _back(placement, "invalid")
-    if already_rated_today(placement, visitor):
-        return _back(placement, "dupe")
-    Rating.objects.create(
-        placement=placement,
-        stars=stars,
-        comment=request.POST.get("comment", "").strip()[:280],
-        visitor_hash=visitor,
-    )
+    # Check and insert under one lock, or parallel POSTs all pass the check.
+    with serialised(f"feedback.rating:{placement.pk}:{visitor}"):
+        if already_rated_today(placement, visitor):
+            return _back(placement, "dupe")
+        Rating.objects.create(
+            placement=placement,
+            stars=stars,
+            comment=request.POST.get("comment", "").strip()[:280],
+            visitor_hash=visitor,
+        )
     return _back(placement, "rated")
 
 
@@ -107,22 +110,24 @@ def report(request: HttpRequest, code: str) -> HttpResponse:
     if issue not in MaintenanceRequest.Issue.values:
         return _back(placement, "invalid")
     visitor = visitor_hash(request)
-    if report_limit_reached(visitor):
-        return _back(placement, "slowdown")
-    already_open = MaintenanceRequest.objects.filter(
-        placement=placement,
-        issue=issue,
-        status__in=[MaintenanceRequest.Status.OPEN, MaintenanceRequest.Status.ACK],
-    ).exists()
-    maintenance = MaintenanceRequest.objects.create(
-        placement=placement,
-        issue=issue,
-        note=request.POST.get("note", "").strip()[:280],
-        visitor_hash=visitor,
-    )
-    # Five people reporting "no TP" is one problem, so one alert.
-    if not already_open:
-        transaction.on_commit(lambda: alert_venue(maintenance))
+    # Count and insert under one lock, or parallel POSTs all pass the count.
+    with serialised(f"feedback.report:{visitor}"):
+        if report_limit_reached(visitor):
+            return _back(placement, "slowdown")
+        already_open = MaintenanceRequest.objects.filter(
+            placement=placement,
+            issue=issue,
+            status__in=[MaintenanceRequest.Status.OPEN, MaintenanceRequest.Status.ACK],
+        ).exists()
+        maintenance = MaintenanceRequest.objects.create(
+            placement=placement,
+            issue=issue,
+            note=request.POST.get("note", "").strip()[:280],
+            visitor_hash=visitor,
+        )
+        # Five people reporting "no TP" is one problem, so one alert.
+        if not already_open:
+            transaction.on_commit(lambda: alert_venue(maintenance))
     return _back(placement, "reported")
 
 

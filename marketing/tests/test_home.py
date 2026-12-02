@@ -143,11 +143,11 @@ def test_save_lead_takes_the_advisory_lock_on_postgres(monkeypatch):
     # The suite runs on SQLite; this pins that the Postgres path locks first.
     from unittest import mock
 
-    import marketing.views
+    import core.locks
     from marketing.views import LeadForm, save_lead_unless_limited
 
     fake = mock.MagicMock(vendor="postgresql")
-    monkeypatch.setattr(marketing.views, "connection", fake)
+    monkeypatch.setattr(core.locks, "connection", fake)
     form = LeadForm({"kind": "venue", "name": "Sam", "email": "sam@example.com"})
     assert form.is_valid()
     assert save_lead_unless_limited(form, "a" * 64)
