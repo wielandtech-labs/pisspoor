@@ -60,6 +60,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      # The prod tag's stamp is the run time and Flux deploys the newest
+      # stamp, so re-running an old main run would deploy old code to prod.
+      # Fail before anything is pushed unless this commit is still main's head
+      # (wielandtech-labs/w_homelab#2198). Roll back by pinning a tag in
+      # w_homelab (rollback skill), never by re-running a run.
+      - name: Check the commit is main's head
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if ! head="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" || [ -z "$head" ]; then
+            echo "::error::Cannot read the head of main from origin; not publishing."
+            exit 1
+          fi
+          if [ "$head" != "$SHA" ]; then
+            echo "::error::${SHA} is not the head of main (${head}): re-running an old main run would deploy old code to prod as the newest tag, so this run publishes nothing. To roll back, pin a tag in w_homelab (rollback skill); to redeploy main, re-run main's head run or push a new commit."
+            exit 1
+          fi
+          echo "${SHA} is the head of main."
+
       - name: Compute image tag
         id: tag
         shell: bash

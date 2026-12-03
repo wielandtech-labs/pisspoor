@@ -32,6 +32,11 @@ only after the change was validated on a review app or in dev/qa.
 
 Rollback = revert the environment's HelmRelease image tag in w_homelab via PR.
 
+A main run whose commit is no longer main's head fails before it publishes
+anything: the prod stamp is the run time, so re-running an old run would
+deploy old code as the newest tag. Roll back by pinning, never by re-running
+a run (w_homelab#2198).
+
 ## Build infrastructure
 
 - Jobs run on the shared org runner pool: `runs-on: homelab-dind`.
