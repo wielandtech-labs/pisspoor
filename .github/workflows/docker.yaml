@@ -30,6 +30,9 @@ on:
       # Renovate branch to dev, which tracks the newest dev-* tag (w_homelab#1906).
       - "!renovate/**"
   pull_request:
+    # `closed` only cancels an in-flight build through the concurrency group.
+    # The review-app removal is review-app-cleanup.yaml: a pull_request run
+    # never starts for a PR with a merge conflict (w_homelab#2287).
     types: [opened, synchronize, reopened, closed]
 
 env:
@@ -154,33 +157,6 @@ jobs:
             --arg source_repo "${{ github.repository }}" \
             --arg source_pr_url "${{ github.event.pull_request.html_url }}" \
             '{event_type: "review-app", client_payload: {app: $app, action: $action, pr_number: $pr_number, image_tag: $image_tag, short_sha: $short_sha, source_repo: $source_repo, source_pr_url: $source_pr_url}}')"
-          curl -sf -X POST \
-            -H "Authorization: Bearer ${TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${HOMELAB_REPO}/dispatches" \
-            -d "$payload"
-
-  review-app-delete:
-    name: Remove review app
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.action == 'closed' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: homelab-dind
-    steps:
-      - name: Dispatch review-app delete
-        env:
-          TOKEN: ${{ secrets.HOMELAB_REVIEW_APP_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          payload="$(jq -n \
-            --arg app "${APP_NAME}" \
-            --arg action "delete" \
-            --arg pr_number "${{ github.event.pull_request.number }}" \
-            --arg source_repo "${{ github.repository }}" \
-            --arg source_pr_url "${{ github.event.pull_request.html_url }}" \
-            '{event_type: "review-app", client_payload: {app: $app, action: $action, pr_number: $pr_number, source_repo: $source_repo, source_pr_url: $source_pr_url}}')"
           curl -sf -X POST \
             -H "Authorization: Bearer ${TOKEN}" \
             -H "Accept: application/vnd.github+json" \
