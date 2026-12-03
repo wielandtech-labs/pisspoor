@@ -193,12 +193,12 @@ SECURE_SSL_REDIRECT = _env_bool("SECURE_SSL_REDIRECT")
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 
-# Content-Security-Policy, Report-Only until a soak shows no violations; then
-# it moves to an enforced header. 'unsafe-inline' covers
+# Content-Security-Policy, enforced since the Report-Only soak found no
+# violations (w_homelab#1648). 'unsafe-inline' covers
 # the print sheet's <style> block and onclick handler, and the style=""
 # attributes in the templates.
 # Everything (pages, static files, uploaded images) is same-origin.
-CONTENT_SECURITY_POLICY_REPORT_ONLY = "; ".join(
+CONTENT_SECURITY_POLICY = "; ".join(
     [
         "default-src 'self'",
         "script-src 'self' 'unsafe-inline'",

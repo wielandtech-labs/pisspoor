@@ -59,10 +59,9 @@ class WwwRedirectMiddleware:
 
 
 class ContentSecurityPolicyMiddleware:
-    """Send settings.CONTENT_SECURITY_POLICY_REPORT_ONLY on every response.
+    """Send settings.CONTENT_SECURITY_POLICY on every response.
 
-    Report-Only: browsers log violations in the console and block nothing.
-    A view that sets its own Report-Only header keeps that value.
+    A view that sets its own Content-Security-Policy header keeps that value.
     """
 
     def __init__(self, get_response):
@@ -70,7 +69,7 @@ class ContentSecurityPolicyMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
-        policy = settings.CONTENT_SECURITY_POLICY_REPORT_ONLY
+        policy = settings.CONTENT_SECURITY_POLICY
         if policy:
-            response.headers.setdefault("Content-Security-Policy-Report-Only", policy)
+            response.headers.setdefault("Content-Security-Policy", policy)
         return response
