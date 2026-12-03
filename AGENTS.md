@@ -47,7 +47,8 @@ a run (w_homelab#2198).
 
 ## Requirements for a new repo
 
-1. Copy `docker.yaml`, set `APP_NAME` and `IMAGE` in its `env` block.
+1. Copy `docker.yaml` and `review-app-cleanup.yaml`, set `APP_NAME` (both)
+   and `IMAGE` in their `env` blocks.
 2. Add a `Dockerfile` at the repo root (or set `context`/`file` in the build step).
 3. App repos are **public** by convention, so the org-level
    `HOMELAB_REVIEW_APP_TOKEN` secret is visible to their workflows. If a

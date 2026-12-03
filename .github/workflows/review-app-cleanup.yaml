@@ -1,0 +1,53 @@
+# Removes this PR's review app when the PR closes (merged or not).
+#
+# Copy this file into <app-repo>/.github/workflows/review-app-cleanup.yaml
+# and set APP_NAME to the same value as in docker.yaml.
+#
+# pull_request_target, not pull_request: GitHub runs no pull_request workflow
+# for a PR that has a merge conflict, and that includes its `closed` event, so
+# a conflicting PR closed unmerged kept its review app (w_homelab#2287).
+# pull_request_target runs the base branch's copy of this file (so it only
+# works once this file is on main) and fires either way.
+# It is safe here because the job checks out nothing and sends only the PR
+# number and URL. w_homelab's daily sweep-review-apps.yaml is the backstop.
+
+name: Review app cleanup
+
+on:
+  pull_request_target:
+    types: [closed]
+
+env:
+  APP_NAME: pisspoor                        # must match .github/review-apps/<APP_NAME>.yaml in w_homelab
+  HOMELAB_REPO: wielandtech-labs/w_homelab
+
+permissions:
+  contents: read
+
+jobs:
+  review-app-delete:
+    name: Remove review app
+    # Fork PRs never run on the self-hosted runners: they sit inside the cluster.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: homelab-dind
+    steps:
+      - name: Dispatch review-app delete
+        env:
+          TOKEN: ${{ secrets.HOMELAB_REVIEW_APP_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="$(jq -n \
+            --arg app "${APP_NAME}" \
+            --arg action "delete" \
+            --arg pr_number "${PR_NUMBER}" \
+            --arg source_repo "${GITHUB_REPOSITORY}" \
+            --arg source_pr_url "${PR_URL}" \
+            '{event_type: "review-app", client_payload: {app: $app, action: $action, pr_number: $pr_number, source_repo: $source_repo, source_pr_url: $source_pr_url}}')"
+          curl -sf -X POST \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${HOMELAB_REPO}/dispatches" \
+            -d "$payload"
