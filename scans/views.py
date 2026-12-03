@@ -18,6 +18,7 @@ from feedback.models import (
     MaintenanceRequest,
     Rating,
     already_rated_today,
+    has_open_request,
     report_limit_reached,
 )
 from venues.models import Placement
@@ -114,17 +115,16 @@ def report(request: HttpRequest, code: str) -> HttpResponse:
     with serialised(f"feedback.report:{visitor}"):
         if report_limit_reached(visitor):
             return _back(placement, "slowdown")
-        already_open = MaintenanceRequest.objects.filter(
-            placement=placement,
-            issue=issue,
-            status__in=[MaintenanceRequest.Status.OPEN, MaintenanceRequest.Status.ACK],
-        ).exists()
-        maintenance = MaintenanceRequest.objects.create(
-            placement=placement,
-            issue=issue,
-            note=request.POST.get("note", "").strip()[:280],
-            visitor_hash=visitor,
-        )
+        # The dedupe spans visitors, so it needs its own lock, always taken
+        # after the visitor lock so the order is fixed.
+        with serialised(f"feedback.alert:{placement.pk}:{issue}"):
+            already_open = has_open_request(placement, issue)
+            maintenance = MaintenanceRequest.objects.create(
+                placement=placement,
+                issue=issue,
+                note=request.POST.get("note", "").strip()[:280],
+                visitor_hash=visitor,
+            )
         # Five people reporting "no TP" is one problem, so one alert.
         if not already_open:
             transaction.on_commit(lambda: alert_venue(maintenance))

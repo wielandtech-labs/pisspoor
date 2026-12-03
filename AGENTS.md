@@ -131,6 +131,10 @@ Back office is Django admin.
   create" rule (leads per IP, reports per hour, one rating a day) goes inside
   `core.locks.serialised(key)`, or parallel POSTs all pass the count. The
   suite runs on SQLite and cannot see this race; the `-m postgres` tests can.
+  Nest a second key only after the first (the report view takes the visitor
+  lock, then `feedback.alert:<placement>:<issue>` for the cross-visitor alert
+  dedupe), never the other way round. Parallel tests share the harness in
+  `core/tests/concurrency.py`.
 - **Payouts reconcile exactly.** `scans.payouts.split_revenue` rounds venue
   shares down and gives the remainder to the house; it is pure and
   table-tested. A unique scan is a distinct (placement, visitor, day), bots
