@@ -72,3 +72,11 @@ def report_limit_reached(visitor: str) -> bool:
     since = timezone.now() - timedelta(hours=1)
     recent = MaintenanceRequest.objects.filter(visitor_hash=visitor, created_at__gte=since)
     return recent.count() >= MAX_REPORTS_PER_HOUR
+
+
+def has_open_request(placement: Placement, issue: str) -> bool:
+    return MaintenanceRequest.objects.filter(
+        placement=placement,
+        issue=issue,
+        status__in=[MaintenanceRequest.Status.OPEN, MaintenanceRequest.Status.ACK],
+    ).exists()

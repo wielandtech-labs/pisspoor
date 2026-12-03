@@ -1,78 +1,33 @@
-"""The report and rating limits hold under parallel POSTs. Needs Postgres.
+"""The report and rating limits, and the one-alert-per-problem dedupe, hold
+under parallel POSTs. Needs Postgres; see ``core/tests/concurrency.py`` for
+how to run them."""
 
-Same setup as ``marketing/tests/test_lead_concurrency.py``: the suite (and CI)
-run on SQLite, which has no advisory locks and no concurrent writers, so these
-tests skip there. Run them against a throwaway Postgres:
-
-    docker run -d --rm --name pp-pg -e POSTGRES_PASSWORD=pp -p 127.0.0.1:55432:5432 postgres:16
-    DATABASE_NAME=pp DATABASE_USER=postgres DATABASE_PASSWORD=pp \\
-        DATABASE_HOST=127.0.0.1 DATABASE_PORT=55432 pytest -m postgres
-"""
-
-import threading
-import time
-
-import pytest
-from django.db import connection
+from django.test import Client
 
 import scans.views
 from conftest import PHONE
+from core.tests.concurrency import postgres_only, run_in_parallel, slow_down
 from feedback.models import MAX_REPORTS_PER_HOUR, MaintenanceRequest, Rating
 from scans.visitors import COOKIE_NAME
 
-pytestmark = [
-    pytest.mark.postgres,
-    pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="needs Postgres"),
-]
+pytestmark = postgres_only
 
 SENDERS = 4 * MAX_REPORTS_PER_HOUR
 VISITOR_COOKIE = "a" * 22  # one browser: every request is the same visitor
 
 
-def _slow(monkeypatch, name):
-    """Widen the gap between a check and its insert so that, without the
-    lock, every request would pass the check before any of them saves."""
-    real = getattr(scans.views, name)
+def _post_in_parallel(path, data, cookie=lambda i: VISITOR_COOKIE):
+    def send(i):
+        client = Client()
+        client.cookies[COOKIE_NAME] = cookie(i)
+        response = client.post(path, data, HTTP_USER_AGENT=PHONE, REMOTE_ADDR="203.0.113.9")
+        return response["Location"].rsplit("=", 1)[-1]
 
-    def slow(*args):
-        result = real(*args)
-        time.sleep(0.2)
-        return result
-
-    monkeypatch.setattr(scans.views, name, slow)
-
-
-def _post_in_parallel(path, data):
-    barrier = threading.Barrier(SENDERS, timeout=30)
-    locations, errors = [], []
-
-    def send():
-        from django.db import connection as thread_connection
-        from django.test import Client
-
-        try:
-            client = Client()
-            client.cookies[COOKIE_NAME] = VISITOR_COOKIE
-            barrier.wait()
-            response = client.post(path, data, HTTP_USER_AGENT=PHONE, REMOTE_ADDR="203.0.113.9")
-            locations.append(response["Location"].rsplit("=", 1)[-1])
-        except Exception as exc:  # surface it in the assert, not just stderr
-            errors.append(exc)
-        finally:
-            thread_connection.close()
-
-    threads = [threading.Thread(target=send) for _ in range(SENDERS)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(timeout=60)
-    assert not errors
-    return sorted(locations)
+    return sorted(run_in_parallel(SENDERS, send))
 
 
 def test_parallel_reports_from_one_visitor_stop_at_the_limit(placement, monkeypatch):
-    _slow(monkeypatch, "report_limit_reached")
+    slow_down(monkeypatch, scans.views, "report_limit_reached")
     monkeypatch.setattr(scans.views, "alert_venue", lambda maintenance: None)
 
     outcomes = _post_in_parallel(f"/{placement.code}/report", {"issue": "no_tp"})
@@ -83,8 +38,24 @@ def test_parallel_reports_from_one_visitor_stop_at_the_limit(placement, monkeypa
     assert MaintenanceRequest.objects.count() == MAX_REPORTS_PER_HOUR
 
 
+def test_parallel_reports_of_one_issue_from_different_visitors_alert_once(placement, monkeypatch):
+    slow_down(monkeypatch, scans.views, "has_open_request")
+    alerts = []
+    monkeypatch.setattr(scans.views, "alert_venue", alerts.append)
+
+    outcomes = _post_in_parallel(
+        f"/{placement.code}/report",
+        {"issue": "no_tp"},
+        cookie=lambda i: f"{i:022d}",  # a different browser per request
+    )
+
+    assert outcomes == ["reported"] * SENDERS
+    assert MaintenanceRequest.objects.count() == SENDERS
+    assert len(alerts) == 1
+
+
 def test_parallel_ratings_from_one_visitor_save_one(placement, monkeypatch):
-    _slow(monkeypatch, "already_rated_today")
+    slow_down(monkeypatch, scans.views, "already_rated_today")
 
     outcomes = _post_in_parallel(f"/{placement.code}/rate", {"stars": "5"})
 
