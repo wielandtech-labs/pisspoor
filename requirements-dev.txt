@@ -1,6 +1,6 @@
 -r requirements.txt
 pytest==9.2.0
-pytest-django==4.11.1
-ruff==0.13.0
+pytest-django==4.14.0
+ruff==0.17.6
 zxing-cpp==2.3.0
 pillow==13.0.0
